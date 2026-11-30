@@ -96,7 +96,9 @@ pyjwt==2.8.0
     # via
     #   flask-appbuilder
     #   flask-jwt-extended
-python-dateutil==2.8.2
+python-dateutil==3.0.0 ; python_version < "3.11"
+    # via flask-appbuilder
+python-dateutil==4.0.0 ; python_version >= "3.11"
     # via flask-appbuilder
 pytz==2023.3.post1
     # via flask-babel
@@ -124,6 +126,8 @@ sqlalchemy==2.0.44
     #   sqlalchemy-utils
 sqlalchemy-utils==0.41.1
     # via flask-appbuilder
+tzdata==2026.6
+    # via python-dateutil
 typing-extensions==4.12.2
     # via
     #   flask-limiter
