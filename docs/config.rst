@@ -146,7 +146,8 @@ Use config.py to configure the following parameters. By default it will use SQLL
     - Description: A dictionary mapping the existing languages with the countries name and flag
     - Mandatory: No
 - LOGOUT_REDIRECT_URL
-    - Description: The location to redirect to after logout
+    - Description: The location to redirect to after logout. For OAuth providers
+      with ``rp_logout`` enabled, the user is sent to the provider's logout instead
     - Mandatory: No
 - FAB_API_SHOW_STACKTRACE
     - Description: Sends api stack trace on uncaught exceptions. (Boolean)

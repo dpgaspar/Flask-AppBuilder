@@ -5,6 +5,7 @@ import importlib
 import logging
 import re
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple, TYPE_CHECKING, Union
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from flask import current_app, Flask, g, request, session, url_for
 from flask_appbuilder.exceptions import InvalidLoginAttempt, OAuthProviderUnknown
@@ -713,6 +714,89 @@ class BaseSecurityManager(AbstractSecurityManager):
             oauth_response.get(token_secret, ""),
         )
         session["oauth_provider"] = provider
+        # Keep the id_token only for providers that use it on logout,
+        # it can be large and the session is usually a cookie
+        provider_config = self.get_oauth_provider(provider) or {}
+        if provider_config.get("rp_logout") and provider_config.get(
+            "logout_id_token_hint", True
+        ):
+            id_token = oauth_response.get("id_token")
+            if id_token:
+                session["oauth_id_token"] = id_token
+
+    def get_oauth_provider(self, name: str) -> Optional[Dict[str, Any]]:
+        """Return a specific OAuth provider config by name."""
+        for provider in self.oauth_providers:
+            if provider["name"] == name:
+                return provider
+        return None
+
+    def get_oauth_end_session_endpoint(self, provider: str) -> Optional[str]:
+        """Return the provider's OIDC end_session_endpoint.
+
+        Uses ``end_session_endpoint`` from the provider config when set,
+        otherwise the one published on the provider's ``server_metadata_url``.
+
+        :param provider: The OAuth provider name.
+        """
+        provider_config = self.get_oauth_provider(provider) or {}
+        endpoint = provider_config.get("end_session_endpoint")
+        if endpoint:
+            return endpoint
+        remote = (self.oauth_remotes or {}).get(provider)
+        if remote is None:
+            return None
+        try:
+            metadata = remote.load_server_metadata()
+        except Exception as e:
+            log.warning(
+                "Could not load server metadata for OAuth provider %s: %s",
+                provider,
+                e,
+            )
+            return None
+        return metadata.get("end_session_endpoint")
+
+    def get_oauth_logout_redirect_url(
+        self, provider: str, id_token: Optional[str] = None
+    ) -> Optional[str]:
+        """Build the OIDC RP-initiated logout URL for a provider.
+
+        Returns None when the provider has not enabled ``rp_logout`` or
+        has no end session endpoint, in which case logout behaves as usual.
+        The URL is built from configuration only, never from the request.
+        Override this method for providers with a non standard logout URL.
+
+        :param provider: The OAuth provider name.
+        :param id_token: The id_token received at login, sent as id_token_hint.
+        :returns: The URL to redirect the user to, or None.
+        """
+        provider_config = self.get_oauth_provider(provider)
+        if not provider_config or not provider_config.get("rp_logout"):
+            return None
+        endpoint = self.get_oauth_end_session_endpoint(provider)
+        if not endpoint:
+            log.warning(
+                "OAuth provider %s has rp_logout enabled but no end session "
+                "endpoint, skipping provider logout",
+                provider,
+            )
+            return None
+        params: Dict[str, str] = {}
+        if id_token:
+            params["id_token_hint"] = id_token
+        client_id = provider_config.get("remote_app", {}).get("client_id")
+        if client_id:
+            params["client_id"] = client_id
+        post_logout_redirect_uri = provider_config.get("post_logout_redirect_uri")
+        if post_logout_redirect_uri:
+            params["post_logout_redirect_uri"] = post_logout_redirect_uri
+        params.update(provider_config.get("logout_params", {}))
+
+        scheme, netloc, path, query, fragment = urlsplit(endpoint)
+        query_params = parse_qsl(query, keep_blank_values=True)
+        query_params.extend(params.items())
+        return urlunsplit((scheme, netloc, path, urlencode(query_params), fragment))
 
     def get_oauth_user_info(
         self, provider: str, resp: Dict[str, Any]

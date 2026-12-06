@@ -775,6 +775,34 @@ class AuthOAuthView(AuthView):
                 next_url = get_safe_redirect(state["next"][0])
             return redirect(next_url)
 
+    @expose("/logout/")
+    def logout(self) -> WerkzeugResponse:
+        """Override logout to support OIDC RP-initiated logout."""
+        provider = session.get("oauth_provider")
+        id_token = session.get("oauth_id_token")
+        user = self._get_authenticated_user()
+        logout_user()
+        for key in ("oauth", "oauth_provider", "oauth_id_token"):
+            session.pop(key, None)
+        if user is not None:
+            self.appbuilder.sm.on_user_logout(user)
+
+        logout_url = None
+        if provider:
+            try:
+                logout_url = self.appbuilder.sm.get_oauth_logout_redirect_url(
+                    provider, id_token=id_token
+                )
+            except Exception as e:
+                log.error("Error building OAuth logout URL for %s: %s", provider, e)
+        # The provider logout URL is built from configuration only.
+        return redirect(  # lgtm[py/url-redirection]
+            logout_url
+            or current_app.config.get(
+                "LOGOUT_REDIRECT_URL", self.appbuilder.get_url_for_index
+            )
+        )
+
 
 class UserSAMLModelView(UserModelView):
     """
