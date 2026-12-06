@@ -794,7 +794,11 @@ class AuthOAuthView(AuthView):
                     provider, id_token=id_token
                 )
             except Exception as e:
-                log.error("Error building OAuth logout URL for %s: %s", provider, e)
+                log.error(
+                    "Error building OAuth logout URL for %s (%s)",
+                    provider,
+                    type(e).__name__,
+                )
         # The provider logout URL is built from configuration only.
         return redirect(  # lgtm[py/url-redirection]
             logout_url
