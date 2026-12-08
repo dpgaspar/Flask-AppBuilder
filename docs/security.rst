@@ -370,6 +370,8 @@ This needs a small explanation, you basically have five special keys:
 
 :remote_app: the actual configs for the provider API
 
+To also log users out of the provider, see `OAuth Logout`_.
+
 You can give FlaskAppBuilder roles based on Oauth groups::
 
     # note, this is only natively supported in `azure` and `okta` currently,
@@ -438,6 +440,77 @@ You can also use the OAuth provider APIs.
 Therefore, you can send tweets, post on the users Facebook, retrieve the user's LinkedIn profile etc.
 Take a look at the `example <https://github.com/dpgaspar/Flask-AppBuilder/tree/master/examples/oauth>`_
 to get an idea of a simple use for this.
+
+OAuth Logout
+~~~~~~~~~~~~
+
+By default, logging out only ends the session on your application. The user is still signed in
+on the provider, so the next login goes straight through without asking for credentials.
+On logout the OAuth tokens are always removed from the session.
+
+To also end the session on the provider, enable OpenID Connect
+`RP-initiated logout <https://openid.net/specs/openid-connect-rpinitiated-1_0.html>`_
+on the provider config::
+
+    OAUTH_PROVIDERS = [
+        {
+            "name": "keycloak",
+            "icon": "fa-key",
+            "token_key": "access_token",
+            "rp_logout": True,
+            "post_logout_redirect_uri": "https://myapp.example.com/",
+            "remote_app": {
+                "client_id": "KEYCLOAK_CLIENT_ID",
+                "client_secret": "KEYCLOAK_CLIENT_SECRET",
+                "server_metadata_url": "https://KEYCLOAK_DOMAIN/realms/master/.well-known/openid-configuration",
+                "client_kwargs": {"scope": "openid email profile"},
+            },
+        },
+    ]
+
+With ``rp_logout`` enabled, ``/logout/`` logs the user out of your application and then redirects
+to the provider's end session endpoint with ``id_token_hint``, ``client_id`` and
+``post_logout_redirect_uri``. The provider ends its session and sends the user back to
+``post_logout_redirect_uri``, which usually has to be registered on the provider as an allowed
+post logout redirect URI. When the provider has no end session endpoint, or it can't be loaded,
+logout falls back to ``LOGOUT_REDIRECT_URL`` as usual.
+
+The available keys are:
+
+:rp_logout: enable RP-initiated logout for this provider, default is *False*
+
+:end_session_endpoint: the provider's logout URL. If not set, ``end_session_endpoint`` is read
+    from the provider's ``server_metadata_url``
+
+:post_logout_redirect_uri: where the provider sends the user after logout. It's only read from
+    this config, never from the request
+
+:logout_id_token_hint: keep the ``id_token`` in the session to send as ``id_token_hint``,
+    default is *True*. ID tokens can be large, so set this to *False* if your session cookie grows
+    past the browser limit. Most providers then ask the user to confirm the logout
+
+:logout_params: extra query parameters to add to the logout URL
+
+Some providers don't follow the OpenID Connect spec for logout. AWS Cognito, for example, uses
+its own ``/logout`` endpoint with a ``logout_uri`` parameter::
+
+    {
+        "name": "aws_cognito",
+        "rp_logout": True,
+        "logout_id_token_hint": False,
+        "end_session_endpoint": "https://COGNITO_APP.auth.REGION.amazoncognito.com/logout",
+        "logout_params": {"logout_uri": "https://myapp.example.com/"},
+        ...
+    }
+
+For anything else, override ``get_oauth_logout_redirect_url`` on your security manager and
+return the URL to redirect to, or *None* to skip the provider logout::
+
+    class MySecurityManager(SecurityManager):
+        def get_oauth_logout_redirect_url(self, provider, id_token=None):
+            if provider == "my_provider":
+                return "https://idp.example.com/signout?app=myapp"
+            return super().get_oauth_logout_redirect_url(provider, id_token=id_token)
 
 Authentication: SAML
 --------------------
