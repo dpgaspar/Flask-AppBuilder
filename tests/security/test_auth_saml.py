@@ -936,6 +936,69 @@ class SAMLRegistrationRoleTestCase(unittest.TestCase):
             response = client.get("/login/")
             # With single provider, should redirect to /login/test_idp
             self.assertIn(response.status_code, [301, 302])
+            self.assertEqual(response.location, "/login/test_idp")
+
+    def test__login_page_single_provider_redirect_keeps_next(self):
+        """
+        SAML: test login page - single provider redirect keeps next
+        """
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+
+            client = self.app.test_client()
+            response = client.get("/login/?next=/users/list/")
+            self.assertIn(response.status_code, [301, 302])
+            self.assertEqual(response.location, "/login/test_idp?next=/users/list/")
+
+    def test__login_with_provider_stores_next(self):
+        """
+        SAML: test login with provider - next is kept for after the ACS
+        """
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+
+            client = self.app.test_client()
+            response = client.get("/login/test_idp?next=/users/list/")
+            self.assertIn(response.status_code, [301, 302])
+            self.assertTrue(response.location.startswith("https://idp.example.com/sso"))
+            with client.session_transaction() as session:
+                self.assertEqual(session.get("saml_next"), "/users/list/")
+
+    def test__login_from_single_provider_redirect_stores_next(self):
+        """
+        SAML: test login page - next survives the single provider redirect
+        """
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+
+            client = self.app.test_client()
+            response = client.get("/login/?next=/users/list/", follow_redirects=False)
+            response = client.get(response.location)
+            self.assertTrue(response.location.startswith("https://idp.example.com/sso"))
+            with client.session_transaction() as session:
+                self.assertEqual(session.get("saml_next"), "/users/list/")
+
+    def test__login_with_provider_ignores_unsafe_next(self):
+        """
+        SAML: test login with provider - an external next is not kept
+        """
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+
+            client = self.app.test_client()
+            client.get("/login/?next=https://evil.example.com/")
+            response = client.get("/login/test_idp?next=https://evil.example.com/")
+            self.assertTrue(response.location.startswith("https://idp.example.com/sso"))
+            with client.session_transaction() as session:
+                self.assertNotIn("saml_next", session)
 
     def test__login_page_multiple_providers(self):
         """
