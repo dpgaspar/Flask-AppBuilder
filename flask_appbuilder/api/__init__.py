@@ -692,9 +692,7 @@ class BaseApi(AbstractViewApi):
                 override_method_spec = {}
             yaml_doc_string = yaml_utils.load_operations_from_docstring(func.__doc__)
             yaml_doc_string = yaml.safe_load(
-                str(yaml_doc_string).replace(
-                    "{{self.__class__.__name__}}", self.__class__.__name__
-                )
+                self._render_openapi_docstring(str(yaml_doc_string))
             )
             if yaml_doc_string:
                 operation_spec = yaml_doc_string.get(method.lower(), {})
@@ -705,6 +703,9 @@ class BaseApi(AbstractViewApi):
                 operations[method.lower()] = operation_spec
             else:
                 operations[method.lower()] = {}
+
+    def _render_openapi_docstring(self, docstring: str) -> str:
+        return docstring.replace("{{self.__class__.__name__}}", self.__class__.__name__)
 
     @staticmethod
     def _prettify_name(name: str) -> str:
@@ -1149,6 +1150,20 @@ class ModelRestApi(BaseApi):
             self.show_model_schema_name, schema=self.show_model_schema
         )
 
+    def _render_openapi_docstring(self, docstring: str) -> str:
+        docstring = super()._render_openapi_docstring(docstring)
+        placeholder = "{{self._openapi_pk_type}}"
+        if placeholder not in docstring:
+            return docstring
+
+        pk_name = self.datamodel.get_pk_name()
+        pk_type = (
+            "string"
+            if isinstance(pk_name, str) and self.datamodel.is_string(pk_name)
+            else "integer"
+        )
+        return docstring.replace(placeholder, pk_type)
+
     def _gen_labels_columns(self, list_columns: List[str]) -> None:
         """
         Auto generates pretty label_columns from list of columns
@@ -1522,7 +1537,7 @@ class ModelRestApi(BaseApi):
           parameters:
           - in: path
             schema:
-              type: integer
+              type: '{{self._openapi_pk_type}}'
             name: pk
           - in: query
             name: q
@@ -1841,7 +1856,7 @@ class ModelRestApi(BaseApi):
           parameters:
           - in: path
             schema:
-              type: integer
+              type: '{{self._openapi_pk_type}}'
             name: pk
           requestBody:
             description: Model schema
@@ -1901,7 +1916,7 @@ class ModelRestApi(BaseApi):
           parameters:
           - in: path
             schema:
-              type: integer
+              type: '{{self._openapi_pk_type}}'
             name: pk
           responses:
             200:

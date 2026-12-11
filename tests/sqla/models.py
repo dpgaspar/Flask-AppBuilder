@@ -120,6 +120,11 @@ class ModelWithEnums(Model):
     enum3 = Column(Enum(TmpEnum), info={"marshmallow_by_value": False})
 
 
+class ModelWithStringPK(Model):
+    __tablename__ = "model_with_string_pk"
+    id = Column(String(50), primary_key=True)
+
+
 assoc_parent_child = Table(
     "parent_child",
     Model.metadata,

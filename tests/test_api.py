@@ -72,6 +72,7 @@ from tests.sqla.models import (
     ModelOOParent,
     ModelWithEnums,
     ModelWithProperty,
+    ModelWithStringPK,
     TmpEnum,
     validate_name,
 )
@@ -3249,6 +3250,33 @@ class APITestCase(FABTestCase):
         uri = "api/v1/_openapi"
         rv = self.auth_client_get(client, token, uri)
         self.assertEqual(rv.status_code, 200)
+
+    def test_openapi_primary_key_types(self):
+        class ModelWithStringPKApi(ModelRestApi):
+            datamodel = SQLAInterface(ModelWithStringPK)
+
+        self.appbuilder.add_api(ModelWithStringPKApi)
+        client = self.app.test_client()
+        token = self.login(client, USERNAME_ADMIN, PASSWORD_ADMIN)
+        rv = self.auth_client_get(client, token, "/api/v1/_openapi")
+        self.assertEqual(rv.status_code, 200)
+        paths = rv.get_json()["paths"]
+
+        for resource, key_type in (
+            ("model1api", "integer"),
+            ("modelwithstringpkapi", "string"),
+        ):
+            for method in ("get", "put", "delete"):
+                with self.subTest(resource=resource, method=method):
+                    parameters = paths[f"/api/v1/{resource}/{{pk}}"][method][
+                        "parameters"
+                    ]
+                    pk = next(
+                        param
+                        for param in parameters
+                        if param["in"] == "path" and param["name"] == "pk"
+                    )
+                    self.assertEqual(pk["schema"]["type"], key_type)
 
     def test_swagger_ui(self):
         """
