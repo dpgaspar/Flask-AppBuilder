@@ -804,7 +804,13 @@ class AuthSAMLView(AuthView):
 
         if idp is None:
             if len(providers) == 1:
-                return redirect(url_for(".login", idp=providers[0]["name"]))
+                return redirect(
+                    url_for(
+                        ".login",
+                        idp=providers[0]["name"],
+                        next=request.args.get("next"),
+                    )
+                )
             return self.render_template(
                 self.login_template,
                 providers=providers,
@@ -819,6 +825,7 @@ class AuthSAMLView(AuthView):
 
         try:
             session["saml_idp"] = idp
+            session.pop("saml_next", None)
             next_url = get_safe_redirect(request.args.get("next", ""))
             if next_url and next_url != self.appbuilder.get_url_for_index:
                 session["saml_next"] = next_url
