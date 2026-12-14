@@ -984,6 +984,27 @@ class SAMLRegistrationRoleTestCase(unittest.TestCase):
             with client.session_transaction() as session:
                 self.assertEqual(session.get("saml_next"), "/users/list/")
 
+    def test__login_without_next_clears_previous_next(self):
+        """
+        SAML: test login page - an abandoned attempt's next is not reused
+        """
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+
+            client = self.app.test_client()
+            response = client.get("/login/?next=/users/list/")
+            client.get(response.location)
+            with client.session_transaction() as session:
+                self.assertEqual(session.get("saml_next"), "/users/list/")
+
+            response = client.get("/login/")
+            response = client.get(response.location)
+            self.assertTrue(response.location.startswith("https://idp.example.com/sso"))
+            with client.session_transaction() as session:
+                self.assertNotIn("saml_next", session)
+
     def test__login_with_provider_ignores_unsafe_next(self):
         """
         SAML: test login with provider - an external next is not kept
@@ -994,7 +1015,6 @@ class SAMLRegistrationRoleTestCase(unittest.TestCase):
             self.appbuilder = AppBuilder(self.app, db.session)
 
             client = self.app.test_client()
-            client.get("/login/?next=https://evil.example.com/")
             response = client.get("/login/test_idp?next=https://evil.example.com/")
             self.assertTrue(response.location.startswith("https://idp.example.com/sso"))
             with client.session_transaction() as session:

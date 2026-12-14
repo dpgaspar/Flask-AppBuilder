@@ -825,6 +825,7 @@ class AuthSAMLView(AuthView):
 
         try:
             session["saml_idp"] = idp
+            session.pop("saml_next", None)
             next_url = get_safe_redirect(request.args.get("next", ""))
             if next_url and next_url != self.appbuilder.get_url_for_index:
                 session["saml_next"] = next_url
