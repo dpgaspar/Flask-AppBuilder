@@ -439,6 +439,41 @@ Therefore, you can send tweets, post on the users Facebook, retrieve the user's 
 Take a look at the `example <https://github.com/dpgaspar/Flask-AppBuilder/tree/master/examples/oauth>`_
 to get an idea of a simple use for this.
 
+Testing OAuth sign-in
+~~~~~~~~~~~~~~~~~~~~~~
+
+For development and end-to-end tests, you can add a Mockatoo GitHub OAuth provider to
+``OAUTH_PROVIDERS``. Keep this entry behind a development-only configuration gate; do
+not enable it in production. The provider uses the same Authlib redirect and token
+exchange as a real OAuth application, without requiring a GitHub OAuth App.
+
+For example, append this entry only when your application is running in a test
+configuration (the exact gate depends on how your application loads configuration)::
+
+    if APP_ENV == "test":
+        OAUTH_PROVIDERS.append(
+            {
+                "name": "github",
+                "icon": "fa-github",
+                "token_key": "access_token",
+                "remote_app": {
+                    "client_id": "mockatoo",
+                    "client_secret": "mockatoo-secret",
+                    "api_base_url": "https://app.mockatoo.globalunderdog.com/github/api/v3/",
+                    "access_token_url": "https://app.mockatoo.globalunderdog.com/github/login/oauth/access_token",
+                    "authorize_url": "https://app.mockatoo.globalunderdog.com/github/login/oauth/authorize",
+                    "client_kwargs": {"scope": "read:user user:email"},
+                },
+            }
+        )
+
+The ``APP_ENV == "test"`` gate above is illustrative: some applications instead
+include the provider only when ``"test"`` is present in their development provider
+configuration. In either case, gate the append outside the production configuration
+rather than putting the mock provider in a production configuration.
+Use ``mockatoo`` and ``mockatoo-secret`` only for testing. The callback URL is the
+one configured by Flask-AppBuilder for the provider named ``github``.
+
 Authentication: SAML
 --------------------
 
