@@ -20,7 +20,14 @@ from flask_appbuilder.utils.base import (
 from sqlalchemy import asc, desc
 from sqlalchemy import types as sa_types
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import aliased, class_mapper, ColumnProperty, contains_eager, Load
+from sqlalchemy.orm import (
+    aliased,
+    class_mapper,
+    ColumnProperty,
+    contains_eager,
+    Load,
+    selectinload,
+)
 from sqlalchemy.orm.descriptor_props import SynonymProperty
 from sqlalchemy.orm.properties import RelationshipProperty
 from sqlalchemy.orm.query import Query
@@ -241,10 +248,34 @@ class SQLAInterface(BaseInterface):
             return filters.apply_all(query)
         return query
 
-    def _apply_normal_col_select_option(self, query: Query, column: str) -> Query:
-        if not self.is_relation(column) and not self.is_property_or_function(column):
+    def _apply_normal_col_select_option(
+        self, query: Query, column: str, select_columns: list[str]
+    ) -> Query:
+        if self.is_relation(column):
+            return self._apply_relation_select_option(query, column, select_columns)
+        if not self.is_property_or_function(column):
             return query.options(Load(self.obj).load_only(getattr(self.obj, column)))
         return query
+
+    def _apply_relation_select_option(
+        self, query: Query, relation_name: str, select_columns: list[str]
+    ) -> Query:
+        """
+        Load a relation selected as a whole column for all the rows in one
+        query, instead of one lazy load per row when the rows are serialized.
+        Relations with their own loader (dynamic, raise, ...) and relations
+        also selected with dotted columns, which are joined, are left alone.
+        """
+        relation = getattr(self.obj, relation_name)
+        if relation.property.lazy != "select":
+            return query
+        for column in select_columns:
+            if (
+                is_column_dotted(column)
+                and get_column_root_relation(column) == relation_name
+            ):
+                return query
+        return query.options(selectinload(relation))
 
     def _apply_relation_fks_select_options(
         self, query: Query, relation_name: str
@@ -281,7 +312,9 @@ class SQLAInterface(BaseInterface):
         joined_models = []
         for column in select_columns:
             if not is_column_dotted(column):
-                query = self._apply_normal_col_select_option(query, column)
+                query = self._apply_normal_col_select_option(
+                    query, column, select_columns
+                )
                 continue
 
             # Dotted column
@@ -353,7 +386,9 @@ class SQLAInterface(BaseInterface):
 
         for column in select_columns:
             if not is_column_dotted(column):
-                query = self._apply_normal_col_select_option(query, column)
+                query = self._apply_normal_col_select_option(
+                    query, column, select_columns
+                )
                 continue
 
             root_relation = get_column_root_relation(column)

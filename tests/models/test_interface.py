@@ -190,3 +190,56 @@ class SQLAInterfaceTestCase(FABTestCase):
             ],
         )
         self.assertEqual(count, 2)
+
+    def test_query_relation_column_loads_once_per_page(self):
+        interface = SQLAInterface(User)
+        count, users = interface.query(
+            filters=interface.get_filters(),
+            order_column="username",
+            order_direction="asc",
+            page=0,
+            page_size=10,
+            select_columns=["username", "roles"],
+        )
+        self.assertEqual(count, 2)
+        with assert_no_queries(self.appbuilder.session.get_bind()):
+            # access attr makes sure no extra lazy queries are triggered
+            self.assertEqual(
+                [[role.name for role in user.roles] for user in users],
+                [["ReadOnly"], ["Admin"]],
+            )
+
+    def test_query_relation_column_with_dotted_column(self):
+        interface = SQLAInterface(User)
+        count, users = interface.query(
+            filters=interface.get_filters(),
+            order_column="username",
+            order_direction="asc",
+            page=0,
+            page_size=10,
+            select_columns=["username", "roles", "roles.name"],
+        )
+        self.assertEqual(count, 2)
+        self.assertEqual(len(users), 2)
+
+    def test_query_many_to_one_column_loads_once_per_page(self):
+        interface = SQLAInterface(User)
+        admin = self.appbuilder.sm.find_user(username=USERNAME_ADMIN)
+        readonly = self.appbuilder.sm.find_user(username=USERNAME_READONLY)
+        readonly.created_by = admin
+        self.appbuilder.session.commit()
+        # the related user must not be in the session already
+        self.appbuilder.session.expunge_all()
+
+        filters = interface.get_filters()
+        filters.add_filter("username", FilterEqual, USERNAME_READONLY)
+        count, users = interface.query(
+            filters=filters,
+            page=0,
+            page_size=10,
+            select_columns=["username", "created_by"],
+        )
+        self.assertEqual(count, 1)
+        with assert_no_queries(self.appbuilder.session.get_bind()):
+            # access attr makes sure no extra lazy queries are triggered
+            self.assertEqual(users[0].created_by.username, USERNAME_ADMIN)
