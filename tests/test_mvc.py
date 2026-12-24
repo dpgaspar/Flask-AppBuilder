@@ -2,6 +2,7 @@ import datetime
 import json
 import logging
 from typing import Set
+from unittest.mock import patch
 
 from flask import Flask, make_response, redirect, session
 from flask_appbuilder import AppBuilder
@@ -829,6 +830,58 @@ class MVCTestCase(BaseMVCTestCase):
             self.assertEqual(rv.status_code, 200)
             model = self.appbuilder.session.query(Model2).get(pk)
             self.assertEqual(model, None)
+
+    def _assert_flashed_str(self, flash_mock, message, category):
+        """
+        Session backends that serialize with msgpack or plain JSON reject lazy
+        strings, so the flashed message has to be a real ``str``.
+        """
+        flash_mock.assert_called_once_with(message, category)
+        self.assertIs(type(flash_mock.call_args[0][0]), str)
+
+    def test_model_crud_flash_messages_are_str(self):
+        """
+        Test ModelView CRUD flashes evaluated strings, not lazy strings
+        """
+        client = self.app.test_client()
+        self.browser_login(client, USERNAME_ADMIN, PASSWORD_ADMIN)
+
+        field_string = f"test{MODEL1_DATA_SIZE+1}"
+        with patch("flask_appbuilder.baseviews.flash") as flash_mock:
+            client.post(
+                "/model1view/add",
+                data=dict(field_string=field_string, field_integer="1"),
+            )
+        self._assert_flashed_str(flash_mock, "Added Row", "success")
+
+        model = (
+            self.appbuilder.session.query(Model1)
+            .filter_by(field_string=field_string)
+            .one()
+        )
+        pk = model.id
+
+        with patch("flask_appbuilder.baseviews.flash") as flash_mock:
+            client.post(
+                f"/model1view/edit/{pk}",
+                data=dict(field_string=field_string, field_integer="2"),
+            )
+        self._assert_flashed_str(flash_mock, "Changed Row", "success")
+
+        with patch("flask_appbuilder.baseviews.flash") as flash_mock, patch.object(
+            SQLAInterface, "edit", side_effect=Exception("database error")
+        ):
+            client.post(
+                f"/model1view/edit/{pk}",
+                data=dict(field_string=field_string, field_integer="3"),
+            )
+        self._assert_flashed_str(
+            flash_mock, str(ModelView.database_error_message), "danger"
+        )
+
+        with patch("flask_appbuilder.baseviews.flash") as flash_mock:
+            client.get(f"/model1view/delete/{pk}")
+        self._assert_flashed_str(flash_mock, "Deleted Row", "success")
 
     def test_model_delete_integrity(self):
         """
