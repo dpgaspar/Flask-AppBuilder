@@ -1254,7 +1254,7 @@ class BaseCRUDView(BaseModelView):
                     try:
                         self.datamodel.add(item)
                         self.post_add(item)
-                        flash(self.add_row_message, "success")
+                        flash(as_unicode(self.add_row_message), "success")
                     except Exception as e:
                         flash(str(e))
                 finally:
@@ -1301,9 +1301,9 @@ class BaseCRUDView(BaseModelView):
                     try:
                         self.datamodel.edit(item)
                         self.post_update(item)
-                        flash(self.edit_row_message, "success")
+                        flash(as_unicode(self.edit_row_message), "success")
                     except Exception:
-                        flash(self.database_error_message, "danger")
+                        flash(as_unicode(self.database_error_message), "danger")
                 finally:
                     return None
             else:
@@ -1346,7 +1346,7 @@ class BaseCRUDView(BaseModelView):
             try:
                 self.datamodel.delete(item)
                 self.post_delete(item)
-                flash(self.delete_row_message, "success")
+                flash(as_unicode(self.delete_row_message), "success")
             except Exception as e:
                 flash(str(e))
             self.update_redirect()
