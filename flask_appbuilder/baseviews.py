@@ -18,6 +18,7 @@ from flask import (
 from flask_appbuilder._compat import as_unicode
 from flask_appbuilder.actions import ActionItem
 from flask_appbuilder.const import PERMISSION_PREFIX
+from flask_appbuilder.exceptions import DatabaseException
 from flask_appbuilder.forms import GeneralModelConverter
 from flask_appbuilder.hooks import (
     get_before_request_hooks,
@@ -1255,6 +1256,8 @@ class BaseCRUDView(BaseModelView):
                         self.datamodel.add(item)
                         self.post_add(item)
                         flash(self.add_row_message, "success")
+                    except DatabaseException:
+                        flash(as_unicode(self.database_error_message), "warning")
                     except Exception as e:
                         flash(str(e))
                 finally:
@@ -1302,6 +1305,8 @@ class BaseCRUDView(BaseModelView):
                         self.datamodel.edit(item)
                         self.post_update(item)
                         flash(self.edit_row_message, "success")
+                    except DatabaseException:
+                        flash(as_unicode(self.database_error_message), "warning")
                     except Exception:
                         flash(self.database_error_message, "danger")
                 finally:
@@ -1347,6 +1352,8 @@ class BaseCRUDView(BaseModelView):
                 self.datamodel.delete(item)
                 self.post_delete(item)
                 flash(self.delete_row_message, "success")
+            except DatabaseException:
+                flash(as_unicode(self.database_error_message), "warning")
             except Exception as e:
                 flash(str(e))
             self.update_redirect()
