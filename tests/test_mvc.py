@@ -2,6 +2,7 @@ import datetime
 import json
 import logging
 from typing import Set
+from unittest.mock import patch
 
 from flask import Flask, make_response, redirect, session
 from flask_appbuilder import AppBuilder
@@ -14,6 +15,7 @@ from flask_appbuilder.charts.views import (
     GroupByChartView,
     TimeChartView,
 )
+from flask_appbuilder.exceptions import DatabaseException
 from flask_appbuilder.hooks import before_request
 from flask_appbuilder.models.group import aggregate_avg, aggregate_count, aggregate_sum
 from flask_appbuilder.models.sqla.filters import (
@@ -829,6 +831,28 @@ class MVCTestCase(BaseMVCTestCase):
             self.assertEqual(rv.status_code, 200)
             model = self.appbuilder.session.query(Model2).get(pk)
             self.assertEqual(model, None)
+
+    def test_model_crud_database_error(self):
+        client = self.app.test_client()
+        self.browser_login(client, USERNAME_ADMIN, PASSWORD_ADMIN)
+
+        with model1_data(self.appbuilder.session, 1) as models:
+            pk = models[0].id
+            for operation in ("add", "edit", "delete"):
+                with self.subTest(operation=operation), patch.object(
+                    SQLAInterface, operation, side_effect=DatabaseException
+                ):
+                    url = f"/model1view/{operation}"
+                    if operation == "delete":
+                        rv = client.get(f"{url}/{pk}", follow_redirects=True)
+                    else:
+                        rv = client.post(
+                            url if operation == "add" else f"{url}/{pk}",
+                            data=dict(field_string="new", field_integer="200"),
+                            follow_redirects=True,
+                        )
+                    self.assertIn(b"alert-warning", rv.data)
+                    self.assertIn(b"Database Error", rv.data)
 
     def test_model_delete_integrity(self):
         """
