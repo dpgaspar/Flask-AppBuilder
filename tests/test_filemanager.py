@@ -6,9 +6,29 @@ import tempfile
 import unittest
 
 from flask import Flask
+from flask_appbuilder.exceptions import DatabaseException
 from flask_appbuilder.filemanager import FileManager, ImageManager
+from flask_appbuilder.models.mixins import FileColumn, ImageColumn
+from flask_appbuilder.models.sqla.interface import SQLAInterface
 from PIL import Image
+from sqlalchemy import Column, create_engine, event, ForeignKey, Integer
+from sqlalchemy.orm import declarative_base, Session
 from werkzeug.datastructures import FileStorage
+
+Base = declarative_base()
+
+
+class Contract(Base):
+    __tablename__ = "contract"
+    id = Column(Integer, primary_key=True)
+    scan = Column(FileColumn)
+    photo = Column(ImageColumn)
+
+
+class Payment(Base):
+    __tablename__ = "payment"
+    id = Column(Integer, primary_key=True)
+    contract_id = Column(Integer, ForeignKey("contract.id"), nullable=False)
 
 
 def png_bytes():
@@ -178,3 +198,61 @@ class FileManagerTestCase(unittest.TestCase):
             im.delete_file("uuid_sep_../../../static/logo.png")
 
         self.assertTrue(op.exists(existing))
+
+    def create_contracts(self):
+        """Contracts 1 to 3 with files, the database refuses to delete 1 and 3"""
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        event.listen(
+            engine, "connect", lambda c, _: c.execute("PRAGMA foreign_keys=ON")
+        )
+        Base.metadata.create_all(engine)
+        session = Session(engine)
+        self.addCleanup(session.close)
+        contracts = []
+        for i in (1, 2, 3):
+            contracts.append(Contract(id=i, scan=f"{i}.txt", photo=f"{i}.png"))
+            for name in (f"{i}.txt", f"{i}.png", f"{i}_thumb.png"):
+                with open(op.join(self.upload_folder, name), "wb") as fp:
+                    fp.write(b"DATA")
+        session.add_all(contracts)
+        session.commit()
+        session.add_all([Payment(contract_id=1), Payment(contract_id=3)])
+        session.commit()
+        return SQLAInterface(Contract, session=session), contracts
+
+    def test_delete_removes_files(self):
+        """SQLAInterface: delete removes the files of the deleted item only"""
+        datamodel, contracts = self.create_contracts()
+
+        datamodel.delete(contracts[1])
+
+        self.assertEqual(
+            sorted(os.listdir(self.upload_folder)),
+            ["1.png", "1.txt", "1_thumb.png", "3.png", "3.txt", "3_thumb.png"],
+        )
+
+    def test_delete_refused_keeps_files(self):
+        """SQLAInterface: files are kept when the database refuses the delete"""
+        datamodel, contracts = self.create_contracts()
+        files = os.listdir(self.upload_folder)
+
+        with self.assertRaises(DatabaseException):
+            datamodel.delete(contracts[0])
+        self.assertEqual(os.listdir(self.upload_folder), files)
+
+        with self.assertRaises(DatabaseException):
+            datamodel.delete_all(contracts[1:])
+        self.assertEqual(os.listdir(self.upload_folder), files)
+
+    def test_delete_all_removes_files(self):
+        """SQLAInterface: delete all goes on when a file can't be removed"""
+        datamodel, contracts = self.create_contracts()
+        datamodel.session.query(Payment).delete()
+        contracts[0].scan = "../outside.txt"
+        datamodel.session.commit()
+
+        datamodel.delete_all(contracts)
+
+        self.assertEqual(datamodel.session.query(Contract).count(), 0)
+        self.assertEqual(os.listdir(self.upload_folder), ["1.txt"])
