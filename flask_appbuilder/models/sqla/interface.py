@@ -826,7 +826,8 @@ class SQLAInterface(BaseInterface):
 
     def delete(self, item: Model, commit: bool = True) -> None:
         try:
-            self._delete_files(item)
+            # Get the names now, the files are only removed once the record is gone
+            files = self._get_files(item)
             self.session.delete(item)
             if commit:
                 self.session.commit()
@@ -834,17 +835,19 @@ class SQLAInterface(BaseInterface):
             log.exception("Delete item database error")
             self.session.rollback()
             raise DatabaseException from ex
+        self._delete_files(files)
 
     def delete_all(self, items: list[Model]) -> None:
         try:
+            files = [file for item in items for file in self._get_files(item)]
             for item in items:
-                self._delete_files(item)
                 self.session.delete(item)
             self.session.commit()
         except SQLAlchemyError as ex:
             log.exception("Delete items database error")
             self.session.rollback()
             raise DatabaseException from ex
+        self._delete_files(files)
 
     """
     -----------------------
@@ -861,15 +864,23 @@ class SQLAInterface(BaseInterface):
             elif self.is_image(file_col):
                 im.save_file(this_request.files[file_col], getattr(item, file_col))
 
-    def _delete_files(self, item: Model) -> None:
+    def _get_files(self, item: Model) -> list[tuple[FileManager, str]]:
+        files: list[tuple[FileManager, str]] = []
         for file_col in self.get_file_column_list():
             if self.is_file(file_col) and getattr(item, file_col):
-                fm = FileManager()
-                fm.delete_file(getattr(item, file_col))
+                files.append((FileManager(), getattr(item, file_col)))
         for file_col in self.get_image_column_list():
             if self.is_image(file_col) and getattr(item, file_col):
-                im = ImageManager()
-                im.delete_file(getattr(item, file_col))
+                files.append((ImageManager(), getattr(item, file_col)))
+        return files
+
+    def _delete_files(self, files: list[tuple[FileManager, str]]) -> None:
+        for manager, filename in files:
+            try:
+                manager.delete_file(filename)
+            except (OSError, ValueError):
+                # The record is deleted already, a file left behind is no reason to fail
+                log.exception("Could not delete file %s", filename)
 
     """
     ------------------------------
