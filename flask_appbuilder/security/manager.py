@@ -831,6 +831,23 @@ class BaseSecurityManager(AbstractSecurityManager):
                 "username": me["nickname"],
                 "role_keys": me.get("groups", []),
             }
+        # for AnyOAuth
+        if provider == "anyoauth":
+            me = self.appbuilder.sm.oauth_remotes[provider].get("profile")
+            me.raise_for_status()
+            data = me.json()
+            log.debug("User info from AnyOAuth: %s", data)
+            subject = data.get("subject") if isinstance(data, dict) else None
+            if not isinstance(subject, str) or not subject:
+                raise InvalidLoginAttempt("AnyOAuth returned an invalid profile")
+            name = data.get("name") or data.get("username") or ""
+            first_name, _, last_name = name.partition(" ")
+            return {
+                "email": data.get("email") or "",
+                "first_name": first_name,
+                "last_name": last_name,
+                "username": f"{provider}_{subject}",
+            }
 
         raise OAuthProviderUnknown()
 
