@@ -1489,3 +1489,128 @@ BVl433tgTTQ=
                 self.appbuilder.sm.get_oauth_user_info(
                     "authentik", {"access_token": "", "id_token": unsigned_jwt}
                 )
+
+
+class OAuthAnyOAuthTestCase(unittest.TestCase):
+    def setUp(self):
+        self.app = Flask(__name__)
+        self.app.secret_key = "test-secret"
+        self.app.jinja_env.undefined = jinja2.StrictUndefined
+        self.app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get(
+            "SQLALCHEMY_DATABASE_URI", "sqlite:///"
+        )
+        self.app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+        self.app.config["AUTH_TYPE"] = AUTH_OAUTH
+        self.app.config["OAUTH_PROVIDERS"] = [
+            {
+                "name": "anyoauth",
+                "token_key": "access_token",
+                "icon": "fa-key",
+                "remote_app": {
+                    "client_id": "ANYOAUTH_CLIENT_ID",
+                    "client_secret": "ANYOAUTH_CLIENT_SECRET",
+                    "api_base_url": "https://api.anyoauth.com/v1/",
+                    "client_kwargs": {
+                        "scope": "",
+                        "code_challenge_method": "S256",
+                    },
+                    "authorize_params": {"provider": "google"},
+                    "request_token_url": None,
+                    "access_token_url": "https://api.anyoauth.com/v1/token",
+                    "authorize_url": "https://api.anyoauth.com/authorize",
+                },
+            }
+        ]
+
+    def _profile_response(self, payload):
+        response = MagicMock()
+        response.json.return_value = payload
+        remote = MagicMock()
+        remote.get.return_value = response
+        return remote
+
+    def test_authorize_redirect_includes_provider_and_pkce(self):
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+        with self.app.test_client() as client:
+            response = client.get("/login/anyoauth")
+            self.assertEqual(response.status_code, 302)
+            location = response.headers["Location"]
+            self.assertTrue(location.startswith("https://api.anyoauth.com/authorize?"))
+            self.assertIn("client_id=ANYOAUTH_CLIENT_ID", location)
+            self.assertIn("provider=google", location)
+            self.assertIn("code_challenge_method=S256", location)
+            self.assertIn("code_challenge=", location)
+
+    def test_oauth_user_info_anyoauth(self):
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+            self.appbuilder.sm.oauth_remotes["anyoauth"] = self._profile_response(
+                {
+                    "subject": "usr_123",
+                    "provider": "github",
+                    "name": "Jane Doe",
+                    "username": "jane",
+                    "email": "jane@example.com",
+                    "emailVerified": True,
+                    "avatarUrl": "https://avatars.example/jane.png",
+                }
+            )
+            user_info = self.appbuilder.sm.get_oauth_user_info(
+                "anyoauth", {"access_token": "token"}
+            )
+            self.assertEqual(
+                user_info,
+                {
+                    "email": "jane@example.com",
+                    "first_name": "Jane",
+                    "last_name": "Doe",
+                    "username": "anyoauth_usr_123",
+                },
+            )
+            self.appbuilder.sm.oauth_remotes["anyoauth"].get.assert_called_once_with(
+                "profile"
+            )
+
+    def test_oauth_user_info_anyoauth_without_name(self):
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+            self.appbuilder.sm.oauth_remotes["anyoauth"] = self._profile_response(
+                {
+                    "subject": "usr_456",
+                    "name": None,
+                    "username": "jane",
+                    "email": None,
+                }
+            )
+            user_info = self.appbuilder.sm.get_oauth_user_info(
+                "anyoauth", {"access_token": "token"}
+            )
+            self.assertEqual(
+                user_info,
+                {
+                    "email": "",
+                    "first_name": "jane",
+                    "last_name": "",
+                    "username": "anyoauth_usr_456",
+                },
+            )
+
+    def test_oauth_user_info_anyoauth_rejects_missing_subject(self):
+        with self.app.app_context():
+            SQLA = get_sqla_class()
+            db = SQLA(self.app)
+            self.appbuilder = AppBuilder(self.app, db.session)
+            self.appbuilder.sm.oauth_remotes["anyoauth"] = self._profile_response(
+                {"email": "jane@example.com"}
+            )
+            with self.assertRaises(InvalidLoginAttempt):
+                self.appbuilder.sm.get_oauth_user_info(
+                    "anyoauth", {"access_token": "token"}
+                )

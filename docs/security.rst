@@ -354,13 +354,38 @@ Specify a list of OAUTH_PROVIDERS in **config.py** that you want to allow for yo
                 'jwks_uri': 'https://authentik.mydomain.com/application/o/APPLICATION_NAME/jwks/',
             },
         },
+        {
+            "name": "anyoauth",
+            "token_key": "access_token",
+            "icon": "fa-key",
+            "remote_app": {
+                "client_id": "ANYOAUTH_CLIENT_ID",
+                "client_secret": "ANYOAUTH_CLIENT_SECRET",
+                "api_base_url": "https://api.anyoauth.com/v1/",
+                "client_kwargs": {
+                    "scope": "",
+                    "code_challenge_method": "S256",
+                },
+                "authorize_params": {"provider": "google"},
+                "request_token_url": None,
+                "access_token_url": "https://api.anyoauth.com/v1/token",
+                "authorize_url": "https://api.anyoauth.com/authorize",
+            },
+        },
     ]
+
+The ``anyoauth`` provider signs in through AnyOAuth, an OAuth 2.0 broker for Google,
+GitHub and passwordless email. Set ``authorize_params.provider`` to ``google``,
+``github`` or ``email`` and keep ``code_challenge_method`` at ``S256``. Register the
+callback URL ``https://your-app/oauth-authorized/anyoauth`` in your AnyOAuth project.
+The builtin user-info mapping uses the project-scoped ``subject`` as the username
+prefix, not the email address.
 
 This needs a small explanation, you basically have five special keys:
 
 :name: the name of the provider:
     you can choose whatever you want, but FAB has builtin logic in `BaseSecurityManager.get_oauth_user_info()` for:
-    'authentik', 'azure', 'github', 'google', 'keycloak', 'keycloak_before_17', 'linkedin', 'okta', 'openshift', 'twitter'
+    'anyoauth', 'authentik', 'azure', 'github', 'google', 'keycloak', 'keycloak_before_17', 'linkedin', 'okta', 'openshift', 'twitter'
 
 :icon: the font-awesome icon for this provider
 
